@@ -770,6 +770,30 @@ fn speed_readout_matches_the_applied_duration() {
     assert_eq!(d.v1(0).duration, rate.tick_of(42));
 }
 
+/// The readout follows the speed command where the applied length rounds up to the next frame. A
+/// 211253-frame clip at 35.931475185097625% lasts a tick under 587933 frames before rounding, and
+/// a 122022-frame clip at 7.2% a few ticks under 1694750. The command takes the next frame in both,
+/// so the readout shows it too.
+#[test]
+fn speed_readout_matches_the_applied_duration_when_it_rounds_up() {
+    let mut d = Driver::demo();
+    let original = d.v1(0);
+    let rate = d.app().session.active_sequence().unwrap().settings.frame_rate;
+    d.exec("timeline.select", json!({"clips": [original.id.0]}));
+    for (frames, percent, shown) in [(211_253, 35.931475185097625, "06:48:17:05"), (122_022, 7.2, "19:36:54:14")] {
+        d.menu("clip.speedDuration");
+        let dialog = d.app().ui.clip_dialog.as_mut().unwrap();
+        let ticks = rate.tick_of(frames).0;
+        for (k, v) in [("duration", json!(ticks)), ("speed", json!(1.0)), ("start", json!(0)), ("source", json!(ticks))] {
+            dialog.info[k] = v;
+        }
+        dialog.params["speed"] = json!(percent);
+        d.frames(3);
+        assert_eq!(d.app().ui.clip_dialog.as_ref().unwrap().params["duration"], json!(shown), "{frames} frames at {percent}%");
+        d.click("speedDuration.cancel");
+    }
+}
+
 /// A file the OS dropped on the window, as the native integration hands it to egui.
 #[derive(Debug)]
 struct OsFile(std::path::PathBuf);

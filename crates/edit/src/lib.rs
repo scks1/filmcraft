@@ -1210,6 +1210,15 @@ fn shortest_length(rate: FrameRate, start: Tick, min: Tick) -> Tick {
     rate.tick_of(rate.frame_at(end).saturating_add(1)) - start
 }
 
+/// The length Speed/Duration gives a clip at `start` that plays `src_len` of media, at `speed`, at
+/// least `min` long: what [`set_speed_group`] applies before ripple-off trims it to the next clip.
+/// The Speed/Duration dialog shows this length, so its readout and the edit agree.
+pub fn speed_length(rate: FrameRate, start: Tick, src_len: Tick, speed: f64, min: Tick) -> Tick {
+    // a tiny speed saturates the cast: keep the clip's end representable
+    let room = Tick(Tick::MAX.0.saturating_sub(start.0.max(0)));
+    whole_frame_length(rate, start, src_len, speed, room).max(shortest_length(rate, start, min))
+}
+
 /// Set speed/duration (Clip ▸ Speed/Duration…). `ripple` shifts following material.
 pub fn set_speed(seq: &mut Sequence, clip: ClipId, speed: f64, reverse: bool, ripple: bool, ctx: &mut EditCtx) -> Result<()> {
     set_speed_group(seq, &[clip], speed, reverse, ripple, ctx)
@@ -1237,10 +1246,7 @@ pub fn set_speed_group(seq: &mut Sequence, clips: &[ClipId], speed: f64, reverse
             return Err(EditError::Other("clips on one track change speed one at a time".into()));
         }
         let src_len = it.source_out() - it.source_in;
-        // a tiny speed saturates the cast: keep the clip's end representable
-        let room = Tick(Tick::MAX.0.saturating_sub(it.start.0.max(0)));
-        let rate = work.settings.frame_rate;
-        let mut new_dur = whole_frame_length(rate, it.start, src_len, speed, room).max(shortest_length(rate, it.start, ctx.min_duration));
+        let mut new_dur = speed_length(work.settings.frame_rate, it.start, src_len, speed, ctx.min_duration);
         let old_end = it.end();
         let tr = work.track(tid).ok_or(EditError::NoTrack(tid))?;
         let (_, next_start) = neighbours(tr, *clip);

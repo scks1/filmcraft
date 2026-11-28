@@ -1204,6 +1204,25 @@ fn a_duration_typed_in_the_speed_dialog_applies_exactly() {
 }
 
 #[test]
+fn speed_length_is_the_length_set_speed_applies() {
+    // The Speed/Duration dialog shows speed_length. Where float rounding leaves the exact length a
+    // tick or two under a frame, the command takes the next frame, and speed_length must as well.
+    for (len, speed, applied) in [(211_253, 35.931475185097625 / 100.0, 587_933), (122_022, 7.2 / 100.0, 1_694_750), (30, 0.7, 42)] {
+        let mut fx = Fx::new();
+        let v1 = fx.v(0);
+        let a = fx.put(v1, 0, len, 0);
+        let (start, src) = fx.seq.find_item(a).map(|(_, it)| (it.start, it.source_out() - it.source_in)).unwrap();
+        let mut n = fx.next;
+        let mut ctx = Fx::ctx(&mut n);
+        let min = ctx.min_duration;
+        set_speed(&mut fx.seq, a, speed, false, true, &mut ctx).unwrap();
+        let (_, it) = fx.seq.find_item(a).unwrap();
+        assert_eq!(it.duration, f(applied), "{len} frames at {speed}");
+        assert_eq!(speed_length(fx.seq.settings.frame_rate, start, src, speed, min), it.duration, "{len} frames at {speed}");
+    }
+}
+
+#[test]
 fn unused_kind_import() {
     let _ = TrackKind::Video;
 }

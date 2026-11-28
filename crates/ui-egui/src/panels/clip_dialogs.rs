@@ -286,7 +286,8 @@ fn defaults(app: &FilmcraftApp, id: &str) -> (Value, Value) {
                 json!({"speed": (speed.abs() * 100.0 * 100.0).round() / 100.0, "reverse": speed < 0.0 || it.as_ref().is_some_and(|i| i.reverse), "maintainPitch": maintain_pitch, "ripple": false, "interpolation": interp.name()}),
                 // the setting the checkbox starts at: sent on OK only when changed, so a selection whose
                 // clips differ keeps each clip's own setting unless the checkbox is used
-                json!({"duration": it.as_ref().map_or(0, |i| i.duration.0), "speed": speed.abs(), "fps": fps, "maintainPitch": maintain_pitch}),
+                json!({"duration": it.as_ref().map_or(0, |i| i.duration.0), "speed": speed.abs(), "fps": fps, "maintainPitch": maintain_pitch,
+                    "start": it.as_ref().map_or(0, |i| i.start.0), "source": it.as_ref().map_or(0, |i| (i.source_out() - i.source_in).0)}),
             )
         }
         "file.closeProject" => (json!({}), asked_over(s)),
@@ -631,10 +632,16 @@ pub fn show(app: &mut FilmcraftApp, ctx: &egui::Context) {
                 let now = p["speed"].as_f64().unwrap_or(100.0) / 100.0;
                 let refresh_duration = p["duration"].is_null() || d.info["durationSpeed"] != p["speed"];
                 if refresh_duration {
-                    let ticks =
-                        if now.is_finite() && now > 0.0 { filmcraft_time::Tick((dur as f64 * was / now).round() as i64) } else { filmcraft_time::Tick::ZERO };
-                    // Match the speed command's minimum applied duration of one frame.
-                    p["duration"] = json!(filmcraft_time::format_timecode_frames(rate.frame_at(ticks).max(1), rate, false));
+                    // The length the speed command applies, counted in frames from the clip's start.
+                    let (start, source) =
+                        (filmcraft_time::Tick(d.info["start"].as_i64().unwrap_or(0)), filmcraft_time::Tick(d.info["source"].as_i64().unwrap_or(0)));
+                    let frames = if now.is_finite() && now > 0.0 {
+                        let len = filmcraft_edit::speed_length(rate, start, source, now, rate.frame_duration());
+                        if rate.snap(start) == start { rate.frame_at(start + len) - rate.frame_at(start) } else { rate.frame_at(len) }
+                    } else {
+                        0
+                    };
+                    p["duration"] = json!(filmcraft_time::format_timecode_frames(frames.max(1), rate, false));
                 }
                 let before = if refresh_duration { p["duration"].clone() } else { d.info["durationText"].clone() };
                 text(ui, &mut elems, pre, p, "duration", tl!("Duration:"), 120.0);
