@@ -1198,6 +1198,18 @@ fn whole_frame_length(rate: FrameRate, start: Tick, src_len: Tick, speed: f64, r
     if up <= room && src_of(up, speed) <= fits { up } else { down }
 }
 
+/// The shortest length Speed/Duration gives a clip at `start`: `min`, except that a clip that starts
+/// on a frame ends on a frame too. One frame from a frame line can be a tick longer than
+/// [`FrameRate::frame_duration`] at a rate whose frames are not a whole number of ticks long
+/// (37 fps), so the end moves up to the next frame line when `min` stops between frames.
+fn shortest_length(rate: FrameRate, start: Tick, min: Tick) -> Tick {
+    let end = start + min;
+    if rate.snap(start) != start || rate.snap(end) == end {
+        return min;
+    }
+    rate.tick_of(rate.frame_at(end).saturating_add(1)) - start
+}
+
 /// Set speed/duration (Clip ▸ Speed/Duration…). `ripple` shifts following material.
 pub fn set_speed(seq: &mut Sequence, clip: ClipId, speed: f64, reverse: bool, ripple: bool, ctx: &mut EditCtx) -> Result<()> {
     set_speed_group(seq, &[clip], speed, reverse, ripple, ctx)
@@ -1227,7 +1239,8 @@ pub fn set_speed_group(seq: &mut Sequence, clips: &[ClipId], speed: f64, reverse
         let src_len = it.source_out() - it.source_in;
         // a tiny speed saturates the cast: keep the clip's end representable
         let room = Tick(Tick::MAX.0.saturating_sub(it.start.0.max(0)));
-        let mut new_dur = whole_frame_length(work.settings.frame_rate, it.start, src_len, speed, room).max(ctx.min_duration);
+        let rate = work.settings.frame_rate;
+        let mut new_dur = whole_frame_length(rate, it.start, src_len, speed, room).max(shortest_length(rate, it.start, ctx.min_duration));
         let old_end = it.end();
         let tr = work.track(tid).ok_or(EditError::NoTrack(tid))?;
         let (_, next_start) = neighbours(tr, *clip);

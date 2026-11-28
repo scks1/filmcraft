@@ -1148,6 +1148,32 @@ fn speed_change_at_37_fps_keeps_clip_edges_on_frames() {
 }
 
 #[test]
+fn a_clip_sped_up_below_one_frame_at_37_fps_still_ends_on_a_frame() {
+    // At 37 fps the command's one-frame minimum, frame_duration(), is 6_865_297_297 ticks, but frame
+    // 3 to frame 4 is 6_865_297_298. V1: a plays frames 3 to 5, b starts at frame 5. At 400% a's 2
+    // frames last half a frame, so a takes the minimum: its end and b's new start must be on a frame.
+    let r = FrameRate { num: 37, den: 1 };
+    let mut fx = Fx::new();
+    fx.seq.settings.frame_rate = r;
+    let v1 = fx.v(0);
+    let mut a = fx.item(0, 0, 0);
+    (a.start, a.duration) = (r.tick_of(3), r.tick_of(5) - r.tick_of(3));
+    let mut b = fx.item(0, 0, 0);
+    (b.start, b.duration) = (r.tick_of(5), r.tick_of(7) - r.tick_of(5));
+    let (a_id, b_id) = (a.id, b.id);
+    let mut n = fx.next;
+    overwrite(&mut fx.seq, vec![(v1, a), (v1, b)], &mut Fx::ctx(&mut n)).unwrap();
+    let mut ctx = EditCtx { next_id: &mut n, media_duration: &media, media_start: &|_| Tick::ZERO, min_duration: r.frame_duration() };
+    set_speed(&mut fx.seq, a_id, 4.0, false, true, &mut ctx).unwrap();
+    let (_, a) = fx.seq.find_item(a_id).unwrap();
+    let (a_start, a_end) = (a.start, a.end());
+    assert!(a_end > a_start);
+    assert_eq!(r.snap(a_end), a_end, "a ends between frames");
+    let (_, b) = fx.seq.find_item(b_id).unwrap();
+    assert_eq!(b.start, a_end);
+}
+
+#[test]
 fn a_duration_typed_in_the_speed_dialog_applies_exactly() {
     // The Speed/Duration dialog sends a typed Duration as the speed that gives it, length × speed
     // × 100 / typed length, and the command divides by 100. For each (clip length, earlier speed,
